@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>מאמן גלישה</title>
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="מאמן גלישה">
+<style>
+body{margin:0;padding:16px;max-width:600px;margin-inline:auto;background:#1565c0;color:#0d2b4a;font:16px/1.55 -apple-system,sans-serif}
+.card{background:#e6f7f4;border-radius:14px;padding:14px;margin-top:14px}
+input,textarea,button{box-sizing:border-box;width:100%;font:inherit;padding:11px;margin-top:8px;border-radius:10px;border:1px solid #4cbfd0}
+button{background:#ff5f70;color:#fff;border:0;font-weight:600}
+video{width:100%;max-height:45vh;margin-top:8px}
+h1{color:#fff;margin:4px 0}
+#out{white-space:pre-wrap}
+</style>
+</head>
+<body>
+<h1>🏄 מאמן גלישה</h1>
+<div class="card">
+<b>מפתח Gemini (פעם אחת)</b>
+<input id="key" type="password" placeholder="הדבק כאן את המפתח">
+<small>נשמר רק בטלפון הזה. <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">לקבלת מפתח חינם</a></small>
+</div>
+<div class="card">
+<b>סרטון של גל אחד (עד 15 שניות)</b>
+<input id="file" type="file" accept="video/*">
+<video id="vid" muted playsinline controls preload="auto" hidden></video>
+<textarea id="q" rows="2" placeholder="על מה להתמקד? (לא חובה)"></textarea>
+<button id="go">נתח את הגלישה</button>
+<div id="out"></div>
+</div>
+<script>
+const $=id=>document.getElementById(id),vid=$('vid'),out=$('out');
+try{$('key').value=localStorage.getItem('gkey')||''}catch(e){}
+$('key').onchange=()=>{try{localStorage.setItem('gkey',$('key').value.trim())}catch(e){}};
+$('file').onchange=()=>{const f=$('file').files[0];if(!f)return;vid.src=URL.createObjectURL(f);vid.hidden=false;vid.load();out.textContent=''};
+const seek=t=>new Promise((res,rej)=>{const timer=setTimeout(()=>rej(new Error('לא הצלחתי לקרוא את הסרטון')),8000);vid.onseeked=()=>{clearTimeout(timer);setTimeout(res,30)};vid.currentTime=t});
+$('go').onclick=async()=>{
+  const key=$('key').value.trim();
+  if(!key){out.textContent='חסר מפתח.';return}
+  if(!vid.videoWidth){out.textContent='בחר סרטון וחכה שיופיע.';return}
+  $('go').disabled=true;
+  try{
+    try{await vid.play();vid.pause()}catch(e){}
+    const dur=Math.min(vid.duration,15),n=24;
+    const k=Math.min(1,640/Math.max(vid.videoWidth,vid.videoHeight));
+    const c=document.createElement('canvas');c.width=vid.videoWidth*k;c.height=vid.videoHeight*k;
+    const g=c.getContext('2d'),parts=[];
+    for(let i=0;i<n;i++){
+      const t=(dur-0.05)*i/(n-1);
+      await seek(t);g.drawImage(vid,0,0,c.width,c.height);
+      parts.push({text:'שנייה '+t.toFixed(1)},{inline_data:{mime_type:'image/jpeg',data:c.toDataURL('image/jpeg',0.8).split(',')[1]}});
+      out.textContent='סורק '+(i+1)+'/'+n;
+    }
+    parts.push({text:'אתה מאמן גלישת גלים. אלה פריימים לפי הסדר מסרטון אחד. כתוב בעברית, קצר וישר: מה רואים, הרמה של הגולש, מה טוב, עד 3 טעויות ואיך לתקן (עם השנייה), תזמון, תרגיל אחד, ואיך לעלות רמה. אמור רק מה שנראה. אם לא רואים מספיק טוב, אמור זאת. בקשת הגולש: '+($('q').value||'משוב כללי')});
+    out.textContent='מנתח...';
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts}]})});
+    const j=await r.json();
+    if(!r.ok)throw new Error(r.status===429?'נגמרה המכסה החינמית כרגע, נסה מאוחר יותר.':j.error?.message||'שגיאה '+r.status);
+    out.textContent=(j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('').replace(/\*\*|^#+ /gm,'')||'לא התקבלה תשובה.';
+  }catch(e){out.textContent=e.message}
+  $('go').disabled=false;
+};
+</script>
+</body>
+</html>
