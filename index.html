@@ -38,6 +38,30 @@ try{$('key').value=localStorage.getItem('gkey')||''}catch(e){}
 $('key').onchange=()=>{try{localStorage.setItem('gkey',$('key').value.trim())}catch(e){}};
 $('file').onchange=()=>{const f=$('file').files[0];if(!f)return;vid.src=URL.createObjectURL(f);vid.hidden=false;vid.load();out.textContent=''};
 const seek=t=>new Promise((res,rej)=>{const timer=setTimeout(()=>rej(new Error('לא הצלחתי לקרוא את הסרטון')),8000);vid.onseeked=()=>{clearTimeout(timer);setTimeout(res,30)};vid.currentTime=t});
+const MODELS=['gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash-lite'];
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function ask(key,parts){
+  const body=JSON.stringify({contents:[{parts}]});
+  let msg='';
+  for(let i=0;i<MODELS.length*2;i++){
+    out.textContent='מנתח... (ניסיון '+(i+1)+')';
+    const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),90000);
+    let r,j;
+    try{
+      r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+MODELS[i%MODELS.length]+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body,signal:ctl.signal});
+      j=await r.json();
+    }catch(e){
+      msg='בעיית חיבור. נסה שוב עם קליטה טובה יותר.';
+      await wait(3000);continue;
+    }finally{clearTimeout(timer)}
+    if(r.ok)return j;
+    if(r.status===429)msg='נגמרה המכסה החינמית כרגע, נסה מאוחר יותר.';
+    else if(r.status===404||r.status>=500)msg='השרתים של Google לא זמינים כרגע, נסה בעוד כמה דקות.';
+    else throw new Error('שגיאה '+r.status+': '+(j.error?.message||'בדוק את המפתח'));
+    await wait(3000);
+  }
+  throw new Error(msg);
+}
 $('go').onclick=async()=>{
   const key=$('key').value.trim();
   if(!key){out.textContent='חסר מפתח.';return}
@@ -56,10 +80,7 @@ $('go').onclick=async()=>{
       out.textContent='סורק '+(i+1)+'/'+n;
     }
     parts.push({text:'אתה מאמן גלישת גלים. אלה פריימים לפי הסדר מסרטון אחד. כתוב בעברית, קצר וישר: מה רואים, הרמה של הגולש, מה טוב, עד 3 טעויות ואיך לתקן (עם השנייה), תזמון, תרגיל אחד, ואיך לעלות רמה. אמור רק מה שנראה. אם לא רואים מספיק טוב, אמור זאת. בקשת הגולש: '+($('q').value||'משוב כללי')});
-    out.textContent='מנתח...';
-    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts}]})});
-    const j=await r.json();
-    if(!r.ok)throw new Error(r.status===429?'נגמרה המכסה החינמית כרגע, נסה מאוחר יותר.':j.error?.message||'שגיאה '+r.status);
+    const j=await ask(key,parts);
     out.textContent=(j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('').replace(/\*\*|^#+ /gm,'')||'לא התקבלה תשובה.';
   }catch(e){out.textContent=e.message}
   $('go').disabled=false;
